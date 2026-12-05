@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>카드 닉네임 집계</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap">
+<style>
+/* 레이아웃: 위에 주차 선택, 왼쪽 A~K 카드 13칸(칸마다 닉네임 여러 명), 오른쪽 닉네임별 카드 목록. 좁은 화면에서는 위아래로 쌓임 */
+:root {
+  --bg: #eef1f4;
+  --surface: #ffffff;
+  --fg: #172033;
+  --muted: #5d6a7e;
+  --line: #cfd7e1;
+  --accent: #0d7c6e;
+  --accent-soft: #d4efe9;
+  --hot: #e4572e;
+  --hot-soft: #fde3da;
+  --font: "Noto Sans KR", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11161f;
+    --surface: #1a2230;
+    --fg: #e8edf5;
+    --muted: #93a0b5;
+    --line: #2f3b50;
+    --accent: #3fc3b0;
+    --accent-soft: #17413c;
+    --hot: #ff8a63;
+    --hot-soft: #4a2a20;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11161f;
+  --surface: #1a2230;
+  --fg: #e8edf5;
+  --muted: #93a0b5;
+  --line: #2f3b50;
+  --accent: #3fc3b0;
+  --accent-soft: #17413c;
+  --hot: #ff8a63;
+  --hot-soft: #4a2a20;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.5;
+  padding-block: 20px 32px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+header h1 { margin: 0; font-size: 1.6rem; font-weight: 900; letter-spacing: -0.02em; text-wrap: balance; }
+header p { margin: 4px 0 0; color: var(--muted); }
+.main { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr); gap: 20px; align-items: start; }
+@media (max-width: 720px) { .main { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+.panel h2 { margin: 0 0 12px; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; color: var(--muted); }
+.weeknav { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+.weeklabel { flex: 1 1 140px; text-align: center; font-weight: 700; min-width: 0; }
+.weeklabel small { display: block; font-weight: 400; color: var(--muted); font-size: 0.78rem; }
+.deck { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  overflow: hidden;
+}
+.card .rank {
+  font-weight: 900;
+  font-size: 1.05rem;
+  padding: 2px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+.card textarea {
+  width: 100%;
+  height: 88px;
+  min-width: 0;
+  resize: none;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: 500 0.88rem/1.35 var(--font);
+  padding: 8px 10px;
+}
+.card textarea::placeholder { color: var(--muted); font-weight: 400; opacity: 0.8; }
+.card textarea:read-only { opacity: 0.75; }
+.card textarea:focus-visible, button:focus-visible, .row:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.card.pick { background: var(--hot-soft); border-color: var(--hot); }
+.card.pick .rank { background: var(--hot-soft); border-bottom-color: var(--hot); }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px; }
+.status { font-size: 0.85rem; color: var(--muted); }
+button {
+  font: 500 0.9rem var(--font);
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: 0.5; cursor: default; }
+button.danger { border-color: var(--hot); color: var(--hot); }
+.note { margin: 12px 0 0; font-size: 0.85rem; color: var(--muted); }
+.summary { margin: 0 0 12px; font-weight: 700; }
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  background: var(--bg);
+}
+.row.on { border-color: var(--hot); background: var(--hot-soft); }
+.name { font-weight: 700; overflow-wrap: anywhere; }
+.badge {
+  grid-row: span 2;
+  font-weight: 900;
+  font-size: 1.1rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--hot);
+  font-size: 0.9rem;
+  text-align: right;
+  max-width: 11rem;
+  overflow-wrap: anywhere;
+}
+.badge.done { color: var(--accent); }
+.badge small { display: block; font-weight: 400; font-size: 0.72rem; color: var(--muted); }
+.sub { font-size: 0.85rem; color: var(--muted); overflow-wrap: anywhere; }
+.missing { margin: 12px 0 0; font-size: 0.85rem; color: var(--muted); }
+.empty { color: var(--muted); margin: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .card, .row { transition: background 0.15s, border-color 0.15s; }
+}
+</style>
+
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>카드 닉네임 집계</h1>
+    <p>A부터 K까지 카드 칸에 닉네임을 적으면 누가 어느 카드에 적혀 있고 어떤 카드가 아직 비었는지 보여줘요.</p>
+  </header>
+
+  <div class="main">
+    <section class="panel" aria-labelledby="bh">
+      <h2 id="bh">카드판</h2>
+      <div class="weeknav">
+        <button type="button" id="prev" aria-label="지난주">‹ 지난주</button>
+        <div class="weeklabel" id="weeklabel"></div>
+        <button type="button" id="next" aria-label="다음주">다음주 ›</button>
+      </div>
+      <div class="deck" id="deck"></div>
+      <div class="tools">
+        <button type="button" id="thisweek">이번 주로</button>
+        <button type="button" id="clear">이 주 비우기</button>
+        <span class="status" id="status" role="status" aria-live="polite"></span>
+      </div>
+      <p class="note">닉네임은 쉼표, 띄어쓰기, 줄바꿈 중 아무거나로 구분해요. 같은 카드에 같은 닉네임을 두 번 적어도 한 번으로 세고, 대소문자는 같은 닉네임으로 봐요. 주는 일요일에 시작해서 토요일에 끝나요.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="rh">
+      <h2 id="rh">닉네임별 카드</h2>
+      <p class="summary" id="summary"></p>
+      <ul class="list" id="list"></ul>
+      <p class="missing" id="missing"></p>
+      <p class="note">닉네임을 누르면 그 사람이 적힌 카드가 왼쪽에 표시돼요.</p>
+    </section>
+  </div>
+</div>
+
+<script>
+(function () {
+  var RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
+  function emptyCells() { return RANKS.map(function () { return ""; }); }
+
+  var cells = emptyCells();
+  var selected = "";
+  var inputs = [];
+  var saveTimer = null;
+
+  /* ---------- 주차 (일요일 시작) ---------- */
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function sundayOf(d) {
+    var x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    x.setDate(x.getDate() - x.getDay());
+    return x;
+  }
+  function ymd(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  var thisStart = sundayOf(new Date());
+  var weekStart = new Date(thisStart.getTime());
+
+  function renderWeekLabel() {
+    var end = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + 6);
+    var el = document.getElementById("weeklabel");
+    el.textContent = "";
+    el.appendChild(document.createTextNode(
+      (weekStart.getMonth() + 1) + "월 " + weekStart.getDate() + "일 ~ " + (end.getMonth() + 1) + "월 " + end.getDate() + "일"));
+    var diff = Math.round((weekStart - thisStart) / (7 * 86400000));
+    var s = document.createElement("small");
+    s.textContent = diff === 0 ? "이번 주" : diff === -1 ? "지난주" : diff === 1 ? "다음주" : (diff < 0 ? -diff + "주 전" : diff + "주 후");
+    el.appendChild(s);
+    document.getElementById("thisweek").disabled = diff === 0;
+  }
+
+  /* ---------- 닉네임 계산 ---------- */
+  function parse(text) {
+    var seen = {}, out = [];
+    String(text).split(/[,，、\/\n\s]+/).forEach(function (t) {
+      t = t.trim();
+      if (!t) return;
+      var k = t.toLowerCase();
+      if (seen[k]) return;
+      seen[k] = true;
+      out.push({ key: k, name: t });
+    });
+    return out;
+  }
+
+  function compute() {
+    var map = {};
+    cells.map(parse).forEach(function (list, i) {
+      list.forEach(function (p) {
+        if (!map[p.key]) map[p.key] = { key: p.key, name: p.name, cards: [] };
+        map[p.key].cards.push(i);
+      });
+    });
+    return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) {
+      return b.cards.length - a.cards.length || a.name.localeCompare(b.name, "ko");
+    });
+  }
+
+  /* ---------- 화면 ---------- */
+  var deck = document.getElementById("deck");
+  var cardEls = [];
+  RANKS.forEach(function (r, i) {
+    var box = document.createElement("div");
+    box.className = "card";
+    var rank = document.createElement("div");
+    rank.className = "rank";
+    rank.textContent = r;
+    var ta = document.createElement("textarea");
+    ta.id = "card-" + r;
+    ta.placeholder = "닉네임들";
+    ta.autocomplete = "off";
+    ta.spellcheck = false;
+    ta.setAttribute("aria-label", r + " 카드");
+    ta.addEventListener("input", function () {
+      cells[i] = ta.value;
+      update();
+      scheduleSave();
+    });
+    box.appendChild(rank);
+    box.appendChild(ta);
+    deck.appendChild(box);
+    inputs.push(ta);
+    cardEls.push(box);
+  });
+
+  function setStatus(t) { document.getElementById("status").textContent = t; }
+
+  function update() {
+    var players = compute();
+    var pick = {};
+    players.forEach(function (p) {
+      if (p.key === selected) p.cards.forEach(function (i) { pick[i] = true; });
+    });
+    cardEls.forEach(function (el, i) { el.classList.toggle("pick", !!pick[i]); });
+
+    var summary = document.getElementById("summary");
+    var list = document.getElementById("list");
+    var missing = document.getElementById("missing");
+    list.textContent = "";
+
+    if (!players.length) {
+      summary.textContent = "";
+      missing.textContent = "";
+      var p0 = document.createElement("p");
+      p0.className = "empty";
+      p0.textContent = "이 주에는 아직 입력된 닉네임이 없어요. 카드 칸에 닉네임을 적어보세요.";
+      list.appendChild(p0);
+      return;
+    }
+
+    summary.textContent = "참가 " + players.length + "명";
+    var empties = [];
+    cells.forEach(function (c, i) { if (!parse(c).length) empties.push(RANKS[i]); });
+    missing.textContent = empties.length ? "비어 있는 카드: " + empties.join(", ") : "모든 카드가 채워졌어요.";
+
+    players.forEach(function (p) {
+      var li = document.createElement("li");
+      li.className = "row" + (p.key === selected ? " on" : "");
+      li.tabIndex = 0;
+      li.setAttribute("role", "button");
+      li.setAttribute("aria-pressed", p.key === selected ? "true" : "false");
+
+      var nm = document.createElement("span");
+      nm.className = "name";
+      nm.textContent = p.name;
+
+      var have = {};
+      p.cards.forEach(function (i) { have[i] = true; });
+      var lacking = [];
+      RANKS.forEach(function (r, i) { if (!have[i]) lacking.push(r); });
+
+      var bd = document.createElement("span");
+      bd.className = "badge" + (lacking.length ? "" : " done");
+      if (lacking.length) {
+        var lab = document.createElement("small");
+        lab.textContent = "미등록";
+        bd.appendChild(lab);
+        bd.appendChild(document.createTextNode(lacking.join(", ")));
+      } else {
+        bd.textContent = "모두 등록";
+      }
+
+      var sub = document.createElement("span");
+      sub.className = "sub";
+      sub.textContent = "등록: " + p.cards.map(function (i) { return RANKS[i]; }).join(", ");
+
+      li.appendChild(nm);
+      li.appendChild(bd);
+      li.appendChild(sub);
+
+      function toggle() { selected = selected === p.key ? "" : p.key; update(); }
+      li.addEventListener("click", toggle);
+      li.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
+      });
+      list.appendChild(li);
+    });
+  }
+
+  /* ---------- 저장 (이 브라우저, 주차별) ---------- */
+  function localKey() { return "cards-week-" + ymd(weekStart); }
+
+  function scheduleSave() {
+    clearTimeout(saveTimer);
+    setStatus("저장 중…");
+    saveTimer = setTimeout(flush, 500);
+  }
+  function flush() {
+    saveTimer = null;
+    try { localStorage.setItem(localKey(), JSON.stringify(cells)); setStatus("이 기기에 저장됨"); }
+    catch (e) { setStatus("저장하지 못했어요"); }
+  }
+
+  function openWeek() {
+    renderWeekLabel();
+    selected = "";
+    cells = emptyCells();
+    try {
+      var saved = JSON.parse(localStorage.getItem(localKey()));
+      if (Array.isArray(saved) && saved.length === RANKS.length) cells = saved.map(String);
+    } catch (e) {}
+    inputs.forEach(function (el, i) { el.value = cells[i]; });
+    setStatus("이 기기에만 저장돼요");
+    update();
+  }
+
+  function goTo(d) {
+    if (saveTimer) { clearTimeout(saveTimer); flush(); }
+    weekStart = d;
+    openWeek();
+  }
+  function shift(weeks) { return new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + 7 * weeks); }
+
+  document.getElementById("prev").addEventListener("click", function () { goTo(shift(-1)); });
+  document.getElementById("next").addEventListener("click", function () { goTo(shift(1)); });
+  document.getElementById("thisweek").addEventListener("click", function () { goTo(new Date(thisStart.getTime())); });
+
+  var clearBtn = document.getElementById("clear");
+  var clearTimer = null;
+  function resetClear() {
+    clearTimeout(clearTimer);
+    clearBtn.classList.remove("danger");
+    clearBtn.textContent = "이 주 비우기";
+  }
+  clearBtn.addEventListener("click", function () {
+    if (!clearBtn.classList.contains("danger")) {
+      clearBtn.classList.add("danger");
+      clearBtn.textContent = "정말 비울까요?";
+      clearTimer = setTimeout(resetClear, 3000);
+      return;
+    }
+    resetClear();
+    cells = emptyCells();
+    inputs.forEach(function (el) { el.value = ""; });
+    selected = "";
+    update();
+    scheduleSave();
+  });
+
+  openWeek();
+})();
+</script>
+
+</body>
+</html>
